@@ -29,6 +29,8 @@ td{padding:6px 4px;border-bottom:1px solid #ffffff22;vertical-align:middle}
 #ipucu{position:absolute;bottom:calc(86px + env(safe-area-inset-bottom));width:100%;text-align:center;font-size:13px;text-shadow:0 1px 3px #000}
 .alt{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:12px;right:12px;display:flex;gap:10px;justify-content:center;pointer-events:auto}
 .alt button{width:auto;padding:10px 14px;font-size:14px;background:#2a1f4acc}
+#ses.acik{background:#e0455a}#ses{touch-action:none}
+#gor{position:absolute;top:calc(72px + env(safe-area-inset-top));width:100%;text-align:center;font-size:12px;text-shadow:0 1px 3px #000}
 #anka{display:none;background:#e0601f;font-weight:bold}
 </style>
 </head>
@@ -41,9 +43,10 @@ td{padding:6px 4px;border-bottom:1px solid #ffffff22;vertical-align:middle}
     <div class="oy"><b>SEN</b> <span id="s1"></span><div class="bar"><i id="hp"></i></div><div class="bar m"><i id="mp"></i></div><div class="bar u"><i id="up"></i></div></div>
     <div class="oy"><b id="rad">RAKİP</b> <span id="s2"></span><div class="bar"><i id="ohp"></i></div></div>
   </div>
+  <div id="gor"></div>
   <div id="yazi"></div>
-  <div id="ipucu">Ekrana büyü şeklini çiz</div>
-  <div class="alt"><button id="kitapB">📖 Büyüler</button><button id="nisanB">🎯 Nişanı sıfırla</button><button id="anka">🔥 ANKA</button></div>
+  <div id="ipucu">Şekli çiz ya da 🎤 basılı tutup büyünün adını söyle</div>
+  <div class="alt"><button id="kitapB">📖</button><button id="ses">🎤 Basılı tut</button><button id="nisanB">🎯</button><button id="anka">🔥 ANKA</button></div>
 </div>
 
 <div class="scr on" id="menu">
@@ -67,7 +70,7 @@ td{padding:6px 4px;border-bottom:1px solid #ffffff22;vertical-align:middle}
 <div class="scr" id="kitap">
   <h1>Büyü Kitabı</h1>
   <table id="tablo"></table>
-  <p><b>Yansıtma:</b> Kalkanı büyü sana çarpmadan hemen önce çiz, büyü geri döner.<br><b>Buhar patlaması:</b> Buz'dan sonra 4 sn içinde Alev vur: %60 fazla hasar.<br><b>Asa kilidi:</b> İkiniz aynı anda saldırırsanız ışınlar çarpışır. Ekrana hızlı hızlı dokunan kazanır.<br><b>Anka:</b> Altın çubuk dolunca ANKA düğmesi açılır.<br><b>Nişan:</b> Telefon rakibe dönük değilse büyün ıskalar.</p>
+  <p><b>Sesli büyü:</b> 🎤 düğmesini basılı tut, büyünün adını söyle. Sesle atılan saldırı %20 güçlüdür.<br><b>Yansıtma:</b> Kalkanı büyü sana çarpmadan hemen önce çiz, büyü geri döner.<br><b>Buhar patlaması:</b> Buz'dan sonra 4 sn içinde Alev vur: %60 fazla hasar.<br><b>Asa kilidi:</b> İkiniz aynı anda saldırırsanız ışınlar çarpışır. Ekrana hızlı hızlı dokunan kazanır.<br><b>Anka:</b> Altın çubuk dolunca ANKA düğmesi açılır.<br><b>Nişan:</b> Kamera rakibi görür ve izler. Büyü ulaştığı anda rakip ekranın ortasından kaçmışsa ıskalar.</p>
   <button class="ana" id="kapat">Kapat</button>
 </div>
 
@@ -142,7 +145,7 @@ const titre=m=>navigator.vibrate&&navigator.vibrate(m);
 
 /* ---- durum ---- */
 let S=null,link=null,peer=null,ev=false,botMu=false,nesil=0;
-const yeni=()=>({hp:100,ohp:100,mp:60,ult:0,kalkan:0,kalkanBas:0,buz:0,sersem:0,ucan:[],kilit:null,basla:performance.now()+3000,bitti:false,sonKilit:-1e5,sonAtis:0});
+const yeni=()=>({hp:100,ohp:100,mp:60,ult:0,kalkan:0,kalkanBas:0,buz:0,sersem:0,ucan:[],kilit:null,basla:performance.now()+3000,bitti:false,sonKilit:-1e5,sonAtis:0,no:0});
 let skor=[0,0];
 
 function goster(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id===id));}
@@ -162,9 +165,82 @@ function yonOku(e){
  if(!hedef)hedef={...yon};
 }
 const fark=()=>yon&&hedef?{x:((hedef.az-yon.az+540)%360)-180,y:hedef.el-yon.el}:{x:0,y:0};
-const nisanda=()=>Math.hypot(fark().x,fark().y)<22;
+function nisanda(){
+ if(!kameraNisani())return Math.hypot(fark().x,fark().y)<22;
+ if(!goruyor())return false;
+ const W=cv.width,H=cv.height,pay=W*.14;
+ return kisi.x-pay<W/2&&kisi.x+kisi.w+pay>W/2&&kisi.y-pay<H*.5&&kisi.y+kisi.h+pay>H*.5;
+}
+
+/* ---- kameradan rakip algılama (yalnız maçta çalışır) ---- */
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
+const MODEL='https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite';
+let algi=null,algiDurum='yok',kisi=null,sonTarama=0,tarama=110;
+async function algiKur(){
+ if(algiDurum!=='yok')return;algiDurum='yukleniyor';
+ try{
+  const v=await import(MP+'/vision_bundle.mjs');
+  const dosya=await v.FilesetResolver.forVisionTasks(MP+'/wasm');
+  algi=await v.ObjectDetector.createFromOptions(dosya,{baseOptions:{modelAssetPath:MODEL},runningMode:'VIDEO',categoryAllowlist:['person'],scoreThreshold:.35,maxResults:3});
+  algiDurum='hazir';
+ }catch(e){console.warn('algi',e);algiDurum='hata';}
+}
+/* video 'cover' ile ekrana yayıldığı için kutuyu ekran koordinatına çevir */
+function ekrana(b,vw,vh,W,H){
+ const k=Math.max(W/vw,H/vh),dx=(W-vw*k)/2,dy=(H-vh*k)/2;
+ return{x:dx+b.originX*k,y:dy+b.originY*k,w:b.width*k,h:b.height*k};
+}
+function tara(t){
+ const v=$('kam');
+ if(algiDurum!=='hazir'||!S||S.bitti||t-sonTarama<tarama||v.readyState<2||!v.videoWidth)return;
+ sonTarama=t;
+ let en=null;
+ try{
+  for(const d of algi.detectForVideo(v,t).detections){
+   const b=d.boundingBox;
+   if(!en||b.width*b.height>en.width*en.height)en=b;
+  }
+ }catch(e){algiDurum='hata';return;}
+ /* yavaş telefonda tarama sıklığını kendiliğinden azalt */
+ tarama=Math.max(110,(performance.now()-t)*3);
+ if(!en)return;
+ const n=ekrana(en,v.videoWidth,v.videoHeight,cv.width,cv.height);
+ if(kisi&&t-kisi.t<500)for(const k of['x','y','w','h'])n[k]=kisi[k]+(n[k]-kisi[k])*.6;
+ kisi={...n,t,yon:yon&&{...yon}};
+}
+/* Antrenmanda kimse hiç görünmediyse sensör nişanına düşülür */
+const kameraNisani=()=>algiDurum==='hazir'&&(!botMu||!!kisi);
+const goruyor=()=>!!kisi&&performance.now()-kisi.t<600;
+
+/* ---- sesli büyü ---- */
+const Tanima=window.SpeechRecognition||window.webkitSpeechRecognition;
+const SOZ=[['anka',/anka/],['yildirim',/y[ıi]ld[ıi]r[ıi]m/],['kivilcim',/k[ıi]v[ıi]l/],['buz',/(^|\s)(buz|muz|bus)/],['alev',/alev|alef/],['kalkan',/kalkan/],['sifa',/[şs]ifa/]];
+function sozBul(m){
+ m=m.toLocaleLowerCase('tr-TR');
+ let en=null,yer=-1;
+ for(const[k,r]of SOZ){const i=m.search(r);if(i>=0&&(en===null||i<yer)){en=k;yer=i;}}
+ return en;
+}
+let tanima=null;
+function dinle(){
+ if(!Tanima)return yaz('Bu tarayıcıda sesli büyü yok, şekil çiz','#ffb020',1800);
+ if(tanima||!S)return;
+ const r=tanima=new Tanima(),n=nesil;let atildi=false;
+ r.lang='tr-TR';r.interimResults=true;r.maxAlternatives=3;
+ r.onresult=e=>{
+  if(atildi||n!==nesil)return;
+  for(const son of e.results)for(const a of son){
+   const k=sozBul(a.transcript);
+   if(k){atildi=true;at(k,true);r.stop();return;}
+  }
+ };
+ r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')yaz('Mikrofon izni yok','#ffb020',1800);};
+ r.onend=()=>{tanima=null;$('ses').classList.remove('acik');};
+ try{r.start();$('ses').classList.add('acik');}catch(e){tanima=null;}
+}
 
 async function izinler(){
+ algiKur();
  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();}catch(e){}
  try{
   if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();
@@ -180,7 +256,7 @@ async function izinler(){
 /* ---- maç akışı ---- */
 const gonder=m=>link&&link(m);
 function baslat(){
- nesil++;S=yeni();hedef=yon?{...yon}:null;goster('');$('hud').style.display='block';
+ nesil++;S=yeni();kisi=null;hedef=yon?{...yon}:null;goster('');$('hud').style.display='block';
  $('s1').textContent='★'.repeat(skor[0]);$('s2').textContent='★'.repeat(skor[1]);
  $('rad').textContent=botMu?'GÖLGE BÜYÜCÜ':'RAKİP';
  yaz('Telefonu rakibe doğrult…','#ffd76a',0);
@@ -188,20 +264,21 @@ function baslat(){
 }
 const aktif=()=>S&&!S.bitti&&!S.kilit&&performance.now()>S.basla;
 
-function at(k){
+function at(k,sozlu=false){
  if(!aktif())return;
  const t=performance.now(),b=BUYU[k];
  if(t<S.sersem)return yaz('Sersemledin!','#c79bff',600);
  if(t-S.sonAtis<450)return;
  if(k==='anka'){if(S.ult<100)return;S.ult=0;}
  if(S.mp<b.mana)return yaz('Mana yetmiyor','#4aa8ff',700);
- S.mp-=b.mana;S.sonAtis=t;yaz(b.ad,b.renk,800);titre(30);
+ S.mp-=b.mana;S.sonAtis=t;yaz((sozlu?'🗣 ':'')+b.ad+(sozlu?'!':''),b.renk,800);titre(30);
  if(k==='kalkan'){S.kalkan=t+2000;S.kalkanBas=t;ses(500,700,.4,'sine');gonder({t:'kalkan'});return;}
  if(k==='sifa'){S.hp=Math.min(100,S.hp+18);ses(400,1200,.5,'sine');patla(cv.width/2,cv.height*.75,b.renk,30);durumYolla();return;}
  const isabet=nisanda();
  ses(k==='yildirim'?1200:700,120,.35);
- S.ucan.push({k,benim:true,t0:t,sure:b.sure,isabet});
- gonder({t:'at',k,isabet});
+ const id=++S.no;
+ S.ucan.push({k,benim:true,t0:t,sure:b.sure,isabet,id});
+ gonder({t:'at',k,isabet,id,guclu:sozlu});
  if(ev)kilitBak('ben',k,isabet);
 }
 const durumYolla=()=>gonder({t:'durum',hp:S.hp});
@@ -238,11 +315,11 @@ function carp(o){
  if(t<S.kalkan&&o.k!=='anka'){
   if(t-S.kalkanBas<o.sure*.45&&!o.yansidi){
    yaz('YANSITTIN!','#6affc0');ses(900,1800,.3,'sine',.2);
-   S.ucan.push({k:o.k,benim:true,t0:t,sure:900,isabet:true,yansidi:true});gonder({t:'at',k:o.k,isabet:true,yansidi:true});
+   const id=++S.no;S.ucan.push({k:o.k,benim:true,t0:t,sure:900,isabet:true,yansidi:true,id});gonder({t:'at',k:o.k,isabet:true,yansidi:true,id,guclu:o.guclu});
   }else{yaz('Engellendi','#6affc0',700);ses(800,400,.15,'triangle');}
   S.ult=Math.min(100,S.ult+8);return;
  }
- let h=b.hasar;
+ let h=Math.round(b.hasar*(o.guclu?1.2:1));
  if(o.k==='alev'&&t<S.buz){h=Math.round(h*1.6);S.buz=0;yaz('BUHAR PATLAMASI!','#fff');}
  if(o.k==='buz')S.buz=t+4000;
  if(o.k==='yildirim')S.sersem=t+1200;
@@ -270,10 +347,11 @@ function mesaj(m){
  if(!S)return;
  if(m.t==='at'&&BUYU[m.k]&&BUYU[m.k].hasar&&!S.bitti){
   const sure=m.yansidi?900:BUYU[m.k].sure;
-  S.ucan.push({k:m.k,benim:false,t0:performance.now(),sure,isabet:!!m.isabet,yansidi:!!m.yansidi});
+  S.ucan.push({k:m.k,benim:false,t0:performance.now(),sure,isabet:!!m.isabet,yansidi:!!m.yansidi,id:m.id,guclu:!!m.guclu});
   if(m.k==='anka')yaz('ANKA geliyor! Kalkan durduramaz!','#ffb020');
   if(ev&&!m.yansidi)kilitBak('o',m.k,!!m.isabet);
  }
+ else if(m.t==='karar'){const o=S.ucan.find(o=>!o.benim&&o.id===m.id);if(o)o.isabet=!!m.isabet;}
  else if(m.t==='durum')S.ohp=Math.max(0,Math.min(100,+m.hp||0));
  else if(m.t==='kalkan')S.okalkan=performance.now()+2000;
  else if(m.t==='kilit'&&!ev&&!S.bitti)kilitle();
@@ -294,16 +372,19 @@ function botKur(){
   z=0;
   if(Math.random()<.085){const r=Math.random();soyle({t:'at',k:r<.4?'kivilcim':r<.65?'alev':r<.85?'buz':'yildirim',isabet:Math.random()<.85});}
  },220);
+ const karar={};
  return m=>{
   if(m.t==='basla'){hp=100;return;}
+  if(m.t==='karar'){karar[m.id]=m.isabet;return;}
   if(m.t==='oldum')return;
-  if(m.t==='at'&&m.isabet){
+  if(m.t==='at'){
+   karar[m.id]=m.isabet;
    const n=nesil;
    if(Math.random()<.3)setTimeout(()=>{if(botMu){kalkan=performance.now()+1500;soyle({t:'kalkan'});}},BUYU[m.k].sure*.6);
    setTimeout(()=>{
-    if(!botMu||n!==nesil||S.bitti||S.kilit)return;
+    if(!botMu||n!==nesil||S.bitti||S.kilit||!karar[m.id])return;
     if(performance.now()<kalkan&&m.k!=='anka')return yaz('Rakip engelledi','#6affc0',700);
-    hp=Math.max(0,hp-BUYU[m.k].hasar);soyle(hp?{t:'durum',hp}:{t:'oldum'});
+    hp=Math.max(0,hp-Math.round(BUYU[m.k].hasar*(m.guclu?1.2:1)));soyle(hp?{t:'durum',hp}:{t:'oldum'});
    },m.yansidi?900:BUYU[m.k].sure);
   }
   if(m.t==='rovans')soyle({t:'basla'});
@@ -357,6 +438,9 @@ $('kitapB').onclick=()=>{kitapOnce='';goster('kitap');};
 $('kapat').onclick=()=>goster(kitapOnce);
 $('nisanB').onclick=()=>{hedef=yon?{...yon}:null;yaz('Nişan ayarlandı','#fff',700);};
 $('anka').onclick=()=>at('anka');
+$('ses').addEventListener('pointerdown',e=>{e.preventDefault();dinle();});
+for(const o of['pointerup','pointercancel','pointerleave'])$('ses').addEventListener(o,()=>{const r=tanima;if(r)setTimeout(()=>{try{r.stop()}catch(e){}},250);});
+$('ses').addEventListener('contextmenu',e=>e.preventDefault());
 $('tekrar').onclick=()=>{
  if(ev){skor=[0,0];gonder({t:'basla'});baslat();}
  else{$('tekrar').disabled=true;$('tekrar').textContent='Rakip bekleniyor…';gonder({t:'rovans'});}
@@ -404,8 +488,17 @@ function kare(t){
  if(sars>.5){g.translate((Math.random()-.5)*sars,(Math.random()-.5)*sars);sars*=.9;}
  if(!S.bitti&&!S.kilit&&t>S.basla)S.mp=Math.min(100,S.mp+dt*.011);
 
+ tara(t);
  /* rakibin ekrandaki yeri */
- const f=fark(),ham={x:W/2+f.x*W/55,y:H*.42-f.y*H/75};
+ const f=fark();let ham={x:W/2+f.x*W/55,y:H*.42-f.y*H/75};
+ if(kameraNisani()&&kisi){
+  /* kişi görünmüyorsa telefonun dönüşüne göre son görüldüğü yöne kay */
+  const d=kisi.yon&&yon?{x:((kisi.yon.az-yon.az+540)%360)-180,y:kisi.yon.el-yon.el}:{x:0,y:0};
+  const eski=goruyor()?{x:0,y:0}:d;
+  ham={x:kisi.x+kisi.w/2+eski.x*W/55,y:kisi.y+kisi.h*.35-eski.y*H/75};
+  if(goruyor()){g.strokeStyle='#ffffff55';g.lineWidth=2;g.strokeRect(kisi.x,kisi.y,kisi.w,kisi.h);}
+ }
+ $('gor').textContent=algiDurum==='yukleniyor'?'Rakip algılama yükleniyor…':algiDurum==='hata'?'Kamera algılaması açılamadı: telefon yönüyle nişan':goruyor()?(nisanda()?'🟢 Rakip nişanda':'🟡 Rakip görüldü, ortaya al'):kameraNisani()?'🔴 Rakip görünmüyor':'';
  const R={x:Math.max(24,Math.min(W-24,ham.x)),y:Math.max(110,Math.min(H-170,ham.y))};
  const tam=nisanda();
  g.strokeStyle=tam?'#8dff6a':'#ffffff99';g.lineWidth=2;
@@ -417,6 +510,8 @@ function kare(t){
  const asa={x:W*.78,y:H*.86};
  for(let i=S.ucan.length-1;i>=0;i--){
   const o=S.ucan[i],b=BUYU[o.k],q=Math.min(1,(t-o.t0)/o.sure);
+  /* kendi büyüm ulaşmak üzereyken isabeti yeniden ölç: rakip kaçabilir */
+  if(o.benim&&!o.karar&&!o.yansidi&&q>=.7){o.karar=true;o.isabet=nisanda();gonder({t:'karar',id:o.id,isabet:o.isabet});}
   const a=o.benim?asa:R,z=o.benim?(o.isabet?R:{x:R.x<W/2?W:0,y:0}):{x:W/2,y:H*.62};
   const x=a.x+(z.x-a.x)*q+Math.sin(q*9)*14*(1-q),y=a.y+(z.y-a.y)*q;
   const buyukluk=(o.k==='anka'?2:1)*(o.benim?26-18*q:7+30*q*q);
